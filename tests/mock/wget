@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Test stand-in for wget. Like the real wget, creates the -O file right away.
+# Knows only the URL format of the download server, everything else fails.
+# Controlled by environment variables (bash glob patterns matched against the URL):
+#   MOCK_LOG      file to which every requested URL is written
+#   MOCK_FAIL     matching URLs fail with exit code 8 (like HTTP 404)
+#   MOCK_CORRUPT  matching URLs return content whose MD5 does not match
+#   MOCK_SCRIPT   =1: the description also requires a script file
+#   MOCK_PORTAL   =1: the description is an HTML page (like a login portal)
+#   MOCK_OLD_WGET =1: does not know --show-progress (like older wget2 versions)
+if [ "${1-}" = --help ]; then
+    [ "${MOCK_OLD_WGET-}" = 1 ] || echo '      --show-progress'
+    exit 0
+fi
+out='' url=''
+while [ "$#" -gt 0 ]; do
+    case $1 in
+        -O) out=$2; shift ;;
+        --) url=$2; shift ;;
+        --show-progress) [ "${MOCK_OLD_WGET-}" != 1 ] || exit 2 ;;
+        -*) ;;
+        *) url=$1 ;;
+    esac
+    shift
+done
+[ -z "${MOCK_LOG-}" ] || printf '%s\n' "$url" >> "$MOCK_LOG"
+: > "$out"
+
+id=${url#*/id/}
+id=${id%%/*}
+payload() { printf '%s-%s\n' "$1" "$id"; }
+md5() { payload "$1" | md5sum | cut -d' ' -f1; }
+
+# shellcheck disable=SC2254  # patterns are meant to act as globs
+case $url in ${MOCK_FAIL:-/nie/}) exit 8 ;; esac
+
+case $url in
+    */get-description/id/*/area/en/type/sn/5497559973888/)
+        if [ "${MOCK_PORTAL-}" = 1 ]; then
+            printf '<html><body>Bitte anmelden</body></html>\n' > "$out"
+            exit 0
+        fi
+        {
+            printf 'Name: Testbuch %s\n' "$id"
+            printf 'ThumbMD5: %s\n' "$(md5 thumb)"
+            printf 'FileMD5: %s\n' "$(md5 archive)"
+            if [ "${MOCK_SCRIPT-}" = 1 ]; then
+                printf 'ScriptMD5: %s\n' "$(md5 script)"
+            fi
+            printf 'Book Area Code: en\n'
+        } > "$out"
+        ;;
+    */get/id/*/area/en/type/*/sn/5497559973888/)
+        type=${url##*/type/}
+        type=${type%%/*}
+        # shellcheck disable=SC2254
+        case $url in
+            ${MOCK_CORRUPT:-/nie/}) printf 'kaputt\n' > "$out" ;;
+            *) payload "$type" > "$out" ;;
+        esac
+        ;;
+    *) exit 8 ;;
+esac
