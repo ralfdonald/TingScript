@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Test stand-in for findmnt. Prints MOCK_MOUNTS, or MOCK_LABEL_MOUNTS for "-S LABEL=…".
+# Exit code 1 without a match, like the real findmnt. Requires -r (raw output).
+case " $* " in *" -r "*) ;; *) exit 2 ;; esac
+case " $* " in
+    *" -S "*) list=${MOCK_LABEL_MOUNTS-} ;;
+    *) list=${MOCK_MOUNTS-} ;;
+esac
+[ -n "$list" ] || exit 1
+printf '%s\n' "$list"
